@@ -225,4 +225,4 @@ npm run build
 
 ## License
 
-MIT
+MIT © 2026 [ni8hin](https://github.com/ni8hin). See [LICENSE](LICENSE).

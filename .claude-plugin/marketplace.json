@@ -1,6 +1,9 @@
 {
   "name": "migr8",
-  "owner": { "name": "Migr8 contributors" },
+  "owner": {
+    "name": "ni8hin",
+    "url": "https://github.com/ni8hin"
+  },
   "metadata": {
     "description": "Safe database migrations for AI coding assistants."
   },

@@ -22,7 +22,10 @@ export function splitStatements(script: string): SqlStatement[] {
   let hasCode = false;
 
   // BEGIN ATOMIC ... END bodies (SQL-standard function bodies) contain semicolons.
+  // They are only recognised inside CREATE [OR REPLACE] FUNCTION/PROCEDURE statements.
   let atomicDepth = 0;
+  let segFirstWord = "";
+  let segIsRoutine = false;
 
   const flush = () => {
     if (segStart !== null && hasCode) {
@@ -36,6 +39,9 @@ export function splitStatements(script: string): SqlStatement[] {
     }
     segStart = null;
     hasCode = false;
+    segFirstWord = "";
+    segIsRoutine = false;
+    atomicDepth = 0;
   };
 
   for (let k = 0; k < tokens.length; k++) {
@@ -49,7 +55,9 @@ export function splitStatements(script: string): SqlStatement[] {
       if (segStart !== null) segEnd = t.end;
       continue;
     }
-    if (t.type === "word" && t.value === "ATOMIC" && tokens[k - 1]?.value === "BEGIN") atomicDepth++;
+    if (!hasCode && t.type === "word") segFirstWord = t.value;
+    if (segFirstWord === "CREATE" && t.type === "word" && (t.value === "FUNCTION" || t.value === "PROCEDURE")) segIsRoutine = true;
+    if (segIsRoutine && t.type === "word" && t.value === "ATOMIC" && tokens[k - 1]?.value === "BEGIN") atomicDepth++;
     if (t.type === "word" && t.value === "END" && atomicDepth > 0) {
       const next = tokens[k + 1];
       if (!next || next.type === "semicolon") atomicDepth--;

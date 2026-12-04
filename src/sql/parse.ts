@@ -498,19 +498,44 @@ export function parseStatement(sql: string): ParsedStatement {
   if (!first) return { kind: "unknown", firstWord: "" };
   if (first.type !== "word") return { kind: "unknown", firstWord: first.text };
 
-  // WITH ... (CTE) – classify by the main verb that follows
+  // WITH ... (CTE). Data-modifying CTEs can hide DELETE/UPDATE/INSERT/MERGE inside the
+  // CTE bodies, so classify by the most dangerous verb found at ANY depth.
   if (c.isWord("WITH")) {
-    const verbs = ["UPDATE", "DELETE", "INSERT", "SELECT"];
+    const severity: Record<string, number> = { DELETE: 4, TRUNCATE: 4, UPDATE: 3, MERGE: 3, INSERT: 2, SELECT: 1 };
+    let best: { tok: Token; depth: number; idx: number } | null = null;
     let depth = 0;
     for (let k = 1; k < tokens.length; k++) {
       const t = tokens[k];
       if (t.type === "lparen") depth++;
       if (t.type === "rparen") depth--;
-      if (depth === 0 && t.type === "word" && verbs.includes(t.value)) {
-        return parseStatement(sql.slice(t.start));
+      if (t.type === "word" && severity[t.value] && (!best || severity[t.value] > severity[best.tok.value])) {
+        best = { tok: t, depth, idx: k };
       }
     }
-    return { kind: "select" };
+    if (!best) return { kind: "unknown", firstWord: "WITH" };
+    // the inner statement ends where its enclosing parenthesis closes
+    let end = sql.length;
+    let d = best.depth;
+    for (let k = best.idx + 1; k < tokens.length; k++) {
+      const t = tokens[k];
+      if (t.type === "lparen") d++;
+      if (t.type === "rparen") {
+        d--;
+        if (d < best.depth) {
+          end = t.start;
+          break;
+        }
+      }
+    }
+    const inner = parseStatement(sql.slice(best.tok.start, end));
+    if (best.tok.value === "MERGE") return { kind: "update", table: { name: "?" }, hasWhere: true };
+    return inner;
+  }
+  if (c.isWord("MERGE")) {
+    c.next();
+    c.accept("INTO");
+    c.accept("ONLY");
+    return { kind: "update", table: c.qname() ?? { name: "?" }, hasWhere: true };
   }
 
   switch (first.value) {

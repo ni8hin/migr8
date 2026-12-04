@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
@@ -42,21 +42,35 @@ async function guarded(fn: () => Promise<ToolResult>): Promise<ToolResult> {
   }
 }
 
+/**
+ * Resolve a user/model-supplied path and make sure it stays inside the project directory
+ * (symlinks resolved) and has an allowed extension. Prevents reading arbitrary files.
+ */
+export function projectFile(cfg: LoadedConfig, file: string, extensions: string[]): string {
+  const root = realpathSync(cfg.projectDir);
+  const resolved = path.resolve(root, file);
+  if (!existsSync(resolved)) throw new Error(`File not found: ${file}`);
+  const real = realpathSync(resolved);
+  const rel = path.relative(root, real);
+  if (rel === "" || rel.startsWith("..") || path.isAbsolute(rel)) {
+    throw new Error(`Refusing to read ${file}: only files inside the project directory can be used.`);
+  }
+  if (!extensions.some((e) => real.toLowerCase().endsWith(e))) {
+    throw new Error(`Refusing to read ${file}: expected a ${extensions.join(" or ")} file.`);
+  }
+  return real;
+}
+
 function readSqlArg(cfg: LoadedConfig, sql?: string, file?: string): string {
   if (sql && sql.trim()) return sql;
-  if (file) {
-    const p = path.resolve(cfg.projectDir, file);
-    if (!existsSync(p)) throw new Error(`File not found: ${p}`);
-    return readFileSync(p, "utf8");
-  }
+  if (file) return readFileSync(projectFile(cfg, file, [".sql"]), "utf8");
   throw new Error("Provide either `sql` or `file`.");
 }
 
 /** A comparison side is an environment name or a path to a saved snapshot JSON. */
 async function loadSide(cfg: LoadedConfig, ref: string): Promise<SchemaSnapshot> {
   if (ref.endsWith(".json")) {
-    const p = path.resolve(cfg.projectDir, ref);
-    if (!existsSync(p)) throw new Error(`Snapshot file not found: ${p}`);
+    const p = projectFile(cfg, ref, [".json"]);
     const snap = JSON.parse(readFileSync(p, "utf8")) as SchemaSnapshot;
     if (snap.migr8 !== 1 || !Array.isArray(snap.tables)) throw new Error(`${p} is not a Migr8 snapshot.`);
     return snap;
@@ -91,6 +105,9 @@ export function createServer(): McpServer {
       ].join(" "),
     },
   );
+
+  /** True when the connected client can show Migr8's approval dialog directly to the user. */
+  const canElicit = () => !!server.server.getClientCapabilities()?.elicitation;
 
   server.registerTool(
     "migr8_list_environments",
@@ -332,7 +349,7 @@ export function createServer(): McpServer {
         const cfg = loadConfig();
         const script = readSqlArg(cfg, sql, file);
         const report = await previewMigration(cfg, { sql: script, environment, name, runDataChecks: run_data_checks });
-        return text(renderPreview(report));
+        return text(renderPreview(report, { userApprovalDialog: canElicit() }));
       }),
   );
 
@@ -380,18 +397,63 @@ export function createServer(): McpServer {
     {
       title: "Apply a previewed migration (requires explicit user approval)",
       description:
-        "Execute a migration previously validated with migr8_preview_migration, using the environment's separate execution connection. Requires the exact confirmation phrase from the preview, typed by the user (never fill it in yourself). High/critical migrations also need acknowledge_risk=true, which only the user may grant. Refuses if the schema changed since the preview, the plan expired, or it has blockers. Uses lock_timeout so it never blocks your app indefinitely, runs in a single transaction when possible, verifies the result and writes an audit log entry.",
+        "Execute a migration previously validated with migr8_preview_migration, using the environment's separate execution connection. When the client supports MCP elicitation (e.g. Claude Code), Migr8 asks the user directly to type the confirmation phrase and accept the risks; the assistant never sees or supplies them. Otherwise the exact confirmation phrase typed by the user is required (never fill it in yourself), plus acknowledge_risk=true for HIGH/CRITICAL plans, which only the user may grant. Refuses if the schema changed since the preview, the plan expired, or it has blockers. Uses lock_timeout, runs in a single transaction when possible, verifies the result and writes an audit log entry.",
       inputSchema: {
         plan_id: z.string(),
-        confirmation: z.string().describe("The exact phrase the user typed, e.g. APPLY 1a2b3c4d5e6f TO staging"),
-        acknowledge_risk: z.boolean().optional().describe("Only true if the user explicitly accepted the HIGH/CRITICAL risks."),
+        confirmation: z
+          .string()
+          .optional()
+          .describe("Only for clients without elicitation: the exact phrase the user typed, e.g. APPLY 1a2b3c4d5e6f TO staging. Ignored when Migr8 can ask the user directly."),
+        acknowledge_risk: z.boolean().optional().describe("Only for clients without elicitation: true only if the user explicitly accepted the HIGH/CRITICAL risks."),
       },
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
     },
     async ({ plan_id, confirmation, acknowledge_risk }) =>
       guarded(async () => {
         const cfg = loadConfig();
-        const r = await applyMigration(cfg, { planId: plan_id, confirmation, acknowledgeRisk: acknowledge_risk });
+        let userConfirmation = confirmation ?? "";
+        let userAck = acknowledge_risk;
+        const plan = loadPlan<MigrationPlan>(cfg, plan_id);
+        const usable = plan && plan.status === "previewed" && plan.blockers.length === 0 && Date.parse(plan.expiresAt) > Date.now();
+        if (usable && canElicit()) {
+          // Ask the human directly. The assistant's own confirmation/acknowledge_risk are ignored.
+          const risky = plan.overallRisk === "high" || plan.overallRisk === "critical";
+          const sqlPreview = plan.sql.length > 3000 ? plan.sql.slice(0, 3000) + "\n-- (truncated)" : plan.sql;
+          const res = await server.server.elicitInput({
+            mode: "form",
+            message: [
+              `Migr8: apply plan ${plan.id} to "${plan.environment}"${plan.protected ? " (PROTECTED)" : ""}?`,
+              `Risk: ${plan.overallRisk.toUpperCase()}. ${plan.summary}`,
+              "",
+              sqlPreview,
+              "",
+              `To approve, type exactly: ${plan.confirmationPhrase}`,
+            ].join("\n"),
+            requestedSchema: {
+              type: "object",
+              properties: {
+                confirmation: { type: "string", title: "Confirmation phrase", description: `Type: ${plan.confirmationPhrase}` },
+                ...(risky
+                  ? {
+                      acknowledge_risk: {
+                        type: "boolean",
+                        title: `I understand this is a ${plan.overallRisk.toUpperCase()} risk migration and accept the consequences`,
+                        default: false,
+                      },
+                    }
+                  : {}),
+              },
+              required: ["confirmation"],
+            },
+          } as Parameters<typeof server.server.elicitInput>[0]);
+          if (res.action !== "accept") {
+            audit(cfg, { action: "refused", environment: plan.environment, planId: plan.id, risk: plan.overallRisk, outcome: "refused", message: `User ${res.action}ed the approval request.` });
+            return { content: [{ type: "text", text: `⛔ REFUSED: the user ${res.action === "decline" ? "declined" : "cancelled"} the approval. Nothing was changed.` }], isError: true };
+          }
+          userConfirmation = String(res.content?.confirmation ?? "");
+          userAck = res.content?.acknowledge_risk === true;
+        }
+        const r = await applyMigration(cfg, { planId: plan_id, confirmation: userConfirmation, acknowledgeRisk: userAck });
         const icon = r.status === "applied" ? "✅" : r.status === "refused" ? "⛔" : r.status === "partial" ? "⚠️" : "❌";
         const lines = [`${icon} ${r.status.toUpperCase()}: ${r.message}`];
         if (r.durationMs) lines.push(`Duration: ${r.durationMs} ms`);

@@ -1,0 +1,132 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { ElicitRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { analyzeMigration } from "../src/analysis/analyzer.js";
+import { loadConfig } from "../src/config.js";
+import { disposePglite, openDb } from "../src/db/connection.js";
+import { createServer, projectFile } from "../src/server.js";
+import { parseStatement } from "../src/sql/parse.js";
+import { splitStatements } from "../src/sql/splitter.js";
+
+describe("statement splitting cannot hide statements", () => {
+  it("only treats BEGIN ATOMIC as a body inside CREATE FUNCTION/PROCEDURE", () => {
+    const sneaky = "BEGIN ATOMIC; DROP TABLE users; END;";
+    const st = splitStatements(sneaky);
+    expect(st.map((s) => s.sql)).toEqual(["BEGIN ATOMIC", "DROP TABLE users", "END"]);
+    expect(analyzeMigration(sneaky).overallRisk).toBe("critical");
+
+    const legit = "CREATE FUNCTION one() RETURNS int LANGUAGE sql BEGIN ATOMIC SELECT 1; END; SELECT one();";
+    expect(splitStatements(legit)).toHaveLength(2);
+  });
+
+  it("execution refuses strings that contain more than one statement", async () => {
+    const url = "pglite://memory/exec-one";
+    const db = await openDb(url);
+    await expect(db.execOne("SELECT 1; SELECT 2")).rejects.toThrow();
+    await db.execOne("SELECT 1");
+    await disposePglite(url);
+  });
+});
+
+describe("data-modifying CTEs are classified by their most dangerous verb", () => {
+  it("finds DELETE/UPDATE hidden in a WITH clause", () => {
+    expect(parseStatement("WITH gone AS (DELETE FROM users RETURNING id) SELECT count(*) FROM gone")).toMatchObject({ kind: "delete", hasWhere: false });
+    expect(analyzeMigration("WITH gone AS (DELETE FROM users RETURNING id) SELECT count(*) FROM gone;").overallRisk).toBe("critical");
+    expect(parseStatement("WITH x AS (UPDATE users SET a = 1 WHERE id = 2 RETURNING *) SELECT * FROM x")).toMatchObject({ kind: "update", hasWhere: true });
+    expect(parseStatement("WITH x AS (SELECT 1) SELECT * FROM x")).toMatchObject({ kind: "select" });
+    expect(parseStatement("MERGE INTO users u USING src s ON u.id = s.id WHEN MATCHED THEN DELETE")).toMatchObject({ kind: "update" });
+  });
+});
+
+describe("file arguments stay inside the project", () => {
+  it("rejects traversal and non-SQL files", () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), "migr8-sec-"));
+    const proj = path.join(root, "proj");
+    mkdirSync(proj);
+    writeFileSync(path.join(proj, "ok.sql"), "SELECT 1");
+    writeFileSync(path.join(proj, "secret.env"), "X=1");
+    writeFileSync(path.join(root, "outside.sql"), "SELECT 1");
+    const cfg = loadConfig(proj);
+    expect(projectFile(cfg, "ok.sql", [".sql"])).toMatch(/ok\.sql$/);
+    expect(() => projectFile(cfg, "../outside.sql", [".sql"])).toThrow(/inside the project/);
+    expect(() => projectFile(cfg, path.join(root, "outside.sql"), [".sql"])).toThrow(/inside the project/);
+    expect(() => projectFile(cfg, "secret.env", [".sql"])).toThrow(/expected a \.sql/);
+    rmSync(root, { recursive: true, force: true });
+  });
+});
+
+describe("approval comes from the human via MCP elicitation", () => {
+  const URL = "pglite://memory/elicit";
+  let dir: string;
+  let client: Client;
+  let reply: (message: string) => { action: "accept" | "decline" | "cancel"; content?: Record<string, unknown> };
+  const seen: string[] = [];
+
+  beforeAll(async () => {
+    dir = mkdtempSync(path.join(os.tmpdir(), "migr8-elicit-"));
+    writeFileSync(path.join(dir, "migr8.config.json"), JSON.stringify({ environments: { local: { url: URL, executeUrl: URL } } }));
+    process.env.MIGR8_PROJECT_DIR = dir;
+    const db = await openDb(URL);
+    await db.exec("CREATE TABLE t (id int PRIMARY KEY, note text); INSERT INTO t VALUES (1, 'a'); ANALYZE;");
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    await createServer().connect(a);
+    client = new Client({ name: "elicit-test", version: "1.0.0" }, { capabilities: { elicitation: {} } });
+    client.setRequestHandler(ElicitRequestSchema, async (req) => {
+      const message = String((req.params as { message: string }).message);
+      seen.push(message);
+      return reply(message);
+    });
+    await client.connect(b);
+  });
+
+  afterAll(async () => {
+    await client.close();
+    await disposePglite(URL);
+    delete process.env.MIGR8_PROJECT_DIR;
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  const call = async (name: string, args: Record<string, unknown>) =>
+    (await client.callTool({ name, arguments: args })) as { content: { text: string }[]; isError?: boolean };
+
+  async function preview(sql: string) {
+    const r = await call("migr8_preview_migration", { sql });
+    const text = r.content[0].text;
+    const planId = /Plan \*\*([a-f0-9]+)\*\*/.exec(text)![1];
+    return { text, planId };
+  }
+
+  it("never shows the confirmation phrase to the assistant", async () => {
+    const { text, planId } = await preview("ALTER TABLE t ADD COLUMN a text;");
+    expect(text).not.toContain(`APPLY ${planId}`);
+    expect(text).toMatch(/approval dialog/);
+  });
+
+  it("ignores a phrase supplied by the assistant and uses the user's answer", async () => {
+    const { planId } = await preview("ALTER TABLE t ADD COLUMN b text;");
+    reply = () => ({ action: "decline" });
+    const declined = await call("migr8_apply_migration", { plan_id: planId, confirmation: `APPLY ${planId} TO local` });
+    expect(declined.isError).toBe(true);
+    expect(declined.content[0].text).toMatch(/declined/);
+
+    reply = (m) => ({ action: "accept", content: { confirmation: /type exactly: (APPLY \S+ TO \S+)/.exec(m)![1] } });
+    const ok = await call("migr8_apply_migration", { plan_id: planId });
+    expect(ok.content[0].text).toMatch(/APPLIED/);
+    expect(seen.at(-1)).toContain("ALTER TABLE t ADD COLUMN b text;");
+  });
+
+  it("requires the user (not the assistant) to accept HIGH/CRITICAL risk", async () => {
+    const { planId } = await preview("ALTER TABLE t DROP COLUMN note;");
+    reply = (m) => ({ action: "accept", content: { confirmation: /type exactly: (APPLY \S+ TO \S+)/.exec(m)![1], acknowledge_risk: false } });
+    const r1 = await call("migr8_apply_migration", { plan_id: planId, acknowledge_risk: true });
+    expect(r1.content[0].text).toMatch(/CRITICAL risk/);
+    // the refusal did not consume the plan; the user now accepts the risk
+    reply = (m) => ({ action: "accept", content: { confirmation: /type exactly: (APPLY \S+ TO \S+)/.exec(m)![1], acknowledge_risk: true } });
+    const r2 = await call("migr8_apply_migration", { plan_id: planId });
+    expect(r2.content[0].text).toMatch(/APPLIED/);
+  });
+});

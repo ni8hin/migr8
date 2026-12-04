@@ -21,8 +21,8 @@ Migr8 is an MCP server (`migr8_*` tools). Your job is to turn the user's plain-E
 5. **Offer safer alternatives** — for HIGH or CRITICAL findings, show the safer option. For renames, type changes, NOT NULL, drops, unique and foreign keys, call `migr8_plan_safe_change` to produce an expand/contract plan. Example: "rename full_name to display_name in production" → add `display_name`, sync with a trigger, backfill, deploy code, drop `full_name` later. Never do a direct rename in production without saying this.
 6. **Save** — after the user agrees, `migr8_write_migration` writes the file in the project's format (Prisma / Drizzle / Supabase / SQL). Remind them to update `schema.prisma` or the Drizzle schema to match.
 7. **Approve & apply** — only if the environment has an execution connection and the user wants Migr8 to apply it:
-   - Show the confirmation phrase from the preview (e.g. `APPLY 1a2b3c4d5e6f TO staging`) and ask the user to type it.
-   - Call `migr8_apply_migration` with **exactly the text the user typed**. Never fill it in yourself, never reuse an earlier approval.
+   - Call `migr8_apply_migration` with the plan id. In Claude Code, Migr8 shows the user an approval dialog where they review the SQL and type the confirmation themselves. You don't receive the phrase.
+   - Only if the preview printed a confirmation phrase (clients without approval dialogs): ask the user to type it and pass **exactly the text the user typed**. Never fill it in yourself, never reuse an earlier approval.
    - For HIGH/CRITICAL plans, `acknowledge_risk: true` is allowed only if the user explicitly accepted those risks in their own words.
    - If the project uses Prisma/Drizzle/Supabase CLI, applying with the tool's own command (`prisma migrate deploy`, `supabase db push`, …) is usually better; then use `migr8_verify_migration`.
 8. **Verify** — `migr8_verify_migration` confirms the database matches the preview. Report the result.

@@ -3,8 +3,13 @@ import pg from "pg";
 export interface Db {
   kind: "pg" | "pglite";
   query<T = Record<string, unknown>>(sql: string, params?: unknown[]): Promise<T[]>;
-  /** Execute one or more statements without parameters. */
+  /** Execute one or more statements without parameters (simple protocol). Only for trusted, Migr8-generated SQL. */
   exec(sql: string): Promise<void>;
+  /**
+   * Execute exactly one statement (extended protocol). The server rejects strings that contain
+   * more than one statement, so what runs is exactly what Migr8 analysed.
+   */
+  execOne(sql: string): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -45,6 +50,9 @@ async function openPglite(url: string): Promise<Db> {
     },
     async exec(sql: string) {
       await inst.exec(sql);
+    },
+    async execOne(sql: string) {
+      await inst.query(sql);
     },
     async close() {
       /* shared instance stays open for the life of the process */
@@ -111,6 +119,9 @@ export async function openDb(url: string, options: ConnectOptions = {}): Promise
     },
     async exec(sql: string) {
       await client.query(sql);
+    },
+    async execOne(sql: string) {
+      await client.query({ text: sql, queryMode: "extended" } as pg.QueryConfig);
     },
     async close() {
       await client.end().catch(() => undefined);

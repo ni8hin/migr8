@@ -183,10 +183,10 @@ There is also a prompt, `safe-migration`, and, in the Claude Code plugin, the `/
 
 ## Safety model
 
-1. **Read-only by default.** Inspection, drift and data checks always run inside `BEGIN READ ONLY … ROLLBACK` with a statement timeout.
+1. **Read-only by default.** Inspection, drift and data checks always run inside `BEGIN READ ONLY … ROLLBACK` with a statement timeout. Each migration statement is executed on its own with the extended query protocol, so the server rejects anything that would smuggle in a second statement, and only `.sql`/`.json` files inside your project can be read.
 2. **Separate execution credentials.** Nothing is ever executed without an `executeUrl`. Keep production read-only and apply there with your normal pipeline, then use `migr8_verify_migration`.
 3. **Preview before apply.** `migr8_apply_migration` only accepts a plan id from a preview. It never takes raw SQL.
-4. **Explicit approval.** The exact phrase `APPLY <plan> TO <env>` is required. HIGH and CRITICAL plans also need `acknowledge_risk`. Plans expire after 24 hours and can be used once.
+4. **Explicit human approval.** In clients that support MCP elicitation (such as Claude Code), Migr8 opens an approval dialog for *you*: you review the SQL, type `APPLY <plan> TO <env>` and, for HIGH or CRITICAL plans, tick the risk acknowledgement. The AI assistant never sees the phrase, and anything it passes is ignored. In other clients, the phrase must be typed by you in chat, and the tool is marked destructive so the client asks before running it. Plans expire after 24 hours and can be used once.
 5. **No surprises.** If the schema changed after the preview, the apply is refused. Plans with blockers (shadow errors, failing data checks) cannot be applied.
 6. **Bounded impact.** `lock_timeout` (default 5s) and `statement_timeout`, a single transaction when possible, and a full rollback of the transaction on failure.
 7. **Verification and audit.** Changes are verified after every apply. Every action is appended to `.migr8/audit.jsonl` (connection strings and passwords are never logged).

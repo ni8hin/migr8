@@ -284,7 +284,7 @@ export async function applyMigration(cfg: LoadedConfig, args: ApplyArgs): Promis
         await db.exec(`SET LOCAL lock_timeout = ${quoteSetting(lockTimeout)}`);
         await db.exec(`SET LOCAL statement_timeout = ${quoteSetting(statementTimeout)}`);
         for (const st of statements) {
-          await db.exec(st.sql);
+          await db.execOne(st.sql);
           applied++;
         }
         await db.exec("COMMIT");
@@ -301,7 +301,7 @@ export async function applyMigration(cfg: LoadedConfig, args: ApplyArgs): Promis
       await db.exec(`SET statement_timeout = ${quoteSetting(statementTimeout)}`);
       for (const st of statements) {
         try {
-          await db.exec(st.sql);
+          await db.execOne(st.sql);
           applied++;
         } catch (e) {
           status = applied > 0 ? "partial" : "failed";

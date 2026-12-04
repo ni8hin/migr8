@@ -46,7 +46,7 @@ export function renderAnalysis(a: AnalysisResult, opts: { includeSql?: boolean }
   return lines.join("\n");
 }
 
-export function renderPreview(p: PreviewReport): string {
+export function renderPreview(p: PreviewReport, opts: { userApprovalDialog?: boolean } = {}): string {
   const lines: string[] = [];
   lines.push(`# Migr8 preview — ${p.environment}`, "");
   if (p.blockers.length) {
@@ -70,7 +70,12 @@ export function renderPreview(p: PreviewReport): string {
   }
   lines.push(renderAnalysis({ ...p.analysis, dataChecks: p.dataChecks }), "");
   lines.push("## Next step");
-  if (p.executable && p.confirmationPhrase) {
+  if (p.executable && p.confirmationPhrase && opts.userApprovalDialog) {
+    lines.push(
+      `Plan **${p.planId}** is ready (expires ${p.expiresAt}).`,
+      "If the user wants to apply it, call migr8_apply_migration with this plan_id. Migr8 will show the user an approval dialog where they review the SQL and type the confirmation themselves. You do not need, and will not receive, the confirmation phrase.",
+    );
+  } else if (p.executable && p.confirmationPhrase) {
     lines.push(
       `Plan **${p.planId}** is ready (expires ${p.expiresAt}).`,
       `To execute, the user must explicitly approve by replying with: \`${p.confirmationPhrase}\``,

@@ -90,6 +90,9 @@ function pgliteDb(inst: PGlite): Db {
     async exec(sql: string) {
       await inst.exec(sql);
     },
+    async execOne(sql: string) {
+      await inst.query(sql);
+    },
     async close() {
       await inst.close();
     },
@@ -253,7 +256,7 @@ export async function runShadow(snapshot: SchemaSnapshot, migrationSql: string):
       const parsed = parseStatement(st.sql);
       if (parsed.kind === "transaction_control") continue;
       try {
-        await db.exec(st.sql);
+        await db.execOne(st.sql);
         run++;
       } catch (e) {
         const message = (e as Error).message;

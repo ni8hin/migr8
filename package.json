@@ -17,8 +17,7 @@
     "migr8.schema.json",
     "skills",
     "commands",
-    ".claude-plugin",
-    ".mcp.json"
+    ".claude-plugin"
   ],
   "engines": {
     "node": ">=20"

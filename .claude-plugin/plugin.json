@@ -2,9 +2,29 @@
   "name": "migr8",
   "version": "0.1.0",
   "description": "Know what changes before your database does. Safe PostgreSQL/Supabase migrations from plain English: schema inspection, risk analysis, shadow validation, drift detection, expand/contract plans and approval-gated execution with an audit log. Works with Prisma, Drizzle and Supabase.",
-  "author": { "name": "Migr8 contributors" },
+  "author": {
+    "name": "Migr8 contributors"
+  },
   "homepage": "https://github.com/ni8hin/migr8",
   "repository": "https://github.com/ni8hin/migr8",
   "license": "MIT",
-  "keywords": ["database", "migrations", "postgres", "supabase", "prisma", "drizzle", "schema-drift", "mcp"]
+  "keywords": [
+    "database",
+    "migrations",
+    "postgres",
+    "supabase",
+    "prisma",
+    "drizzle",
+    "schema-drift",
+    "mcp"
+  ],
+  "mcpServers": {
+    "migr8": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "migr8-mcp@latest"
+      ]
+    }
+  }
 }

@@ -501,42 +501,45 @@ export function parseStatement(sql: string): ParsedStatement {
   // WITH ... (CTE). Data-modifying CTEs can hide DELETE/UPDATE/INSERT/MERGE inside the
   // CTE bodies, so classify by the most dangerous verb found at ANY depth.
   if (c.isWord("WITH")) {
-    const severity: Record<string, number> = { DELETE: 4, TRUNCATE: 4, UPDATE: 3, MERGE: 3, INSERT: 2, SELECT: 1 };
-    let best: { tok: Token; depth: number; idx: number } | null = null;
+    // Parse EVERY data-modifying body on its own and keep the worst (unbounded beats bounded).
+    const verbs = new Set(["DELETE", "UPDATE", "INSERT", "MERGE", "SELECT"]);
+    const rank = (p: ParsedStatement): number => {
+      if (p.kind === "delete") return p.hasWhere ? 6 : 8;
+      if (p.kind === "update") return p.hasWhere ? 5 : 7;
+      if (p.kind === "insert") return 3;
+      if (p.kind === "select") return 1;
+      return 2;
+    };
+    let worst: ParsedStatement | null = null;
     let depth = 0;
     for (let k = 1; k < tokens.length; k++) {
       const t = tokens[k];
       if (t.type === "lparen") depth++;
       if (t.type === "rparen") depth--;
-      if (t.type === "word" && severity[t.value] && (!best || severity[t.value] > severity[best.tok.value])) {
-        best = { tok: t, depth, idx: k };
-      }
-    }
-    if (!best) return { kind: "unknown", firstWord: "WITH" };
-    // the inner statement ends where its enclosing parenthesis closes
-    let end = sql.length;
-    let d = best.depth;
-    for (let k = best.idx + 1; k < tokens.length; k++) {
-      const t = tokens[k];
-      if (t.type === "lparen") d++;
-      if (t.type === "rparen") {
-        d--;
-        if (d < best.depth) {
-          end = t.start;
-          break;
+      if (t.type !== "word" || !verbs.has(t.value)) continue;
+      const prev = tokens[k - 1];
+      // only verbs that start a statement: after "(" / "AS (" or at top level after the CTE list
+      if (!(prev?.type === "lparen" || prev?.type === "rparen" || (prev?.type === "word" && ["AS", "MATERIALIZED"].includes(prev.value)))) continue;
+      // the body ends where its enclosing parenthesis closes
+      let end = sql.length;
+      let d = depth;
+      for (let j = k + 1; j < tokens.length; j++) {
+        const u = tokens[j];
+        if (u.type === "lparen") d++;
+        if (u.type === "rparen") {
+          d--;
+          if (d < depth) {
+            end = u.start;
+            break;
+          }
         }
       }
+      const inner = parseStatement(sql.slice(t.start, end));
+      if (!worst || rank(inner) > rank(worst)) worst = inner;
     }
-    const inner = parseStatement(sql.slice(best.tok.start, end));
-    if (best.tok.value === "MERGE") return { kind: "update", table: { name: "?" }, hasWhere: true };
-    return inner;
+    return worst ?? { kind: "unknown", firstWord: "WITH" };
   }
-  if (c.isWord("MERGE")) {
-    c.next();
-    c.accept("INTO");
-    c.accept("ONLY");
-    return { kind: "update", table: c.qname() ?? { name: "?" }, hasWhere: true };
-  }
+  if (c.isWord("MERGE")) return parseMerge(c);
 
   switch (first.value) {
     case "BEGIN":
@@ -634,6 +637,30 @@ export function parseStatement(sql: string): ParsedStatement {
     default:
       return { kind: "unknown", firstWord: first.value };
   }
+}
+
+/**
+ * MERGE can delete or overwrite any row matched by its join condition, so it is never treated
+ * as "bounded": WHEN ... THEN DELETE → delete (data loss), WHEN ... THEN UPDATE → update.
+ */
+function parseMerge(c: Cursor): ParsedStatement {
+  c.next(); // MERGE
+  c.accept("INTO");
+  c.accept("ONLY");
+  const table = c.qname() ?? { name: "?" };
+  let deletes = false;
+  let updates = false;
+  for (let k = c.i; k < c.tokens.length; k++) {
+    const t = c.tokens[k];
+    if (t.type === "word" && t.value === "THEN") {
+      const n = c.tokens[k + 1];
+      if (n?.type === "word" && n.value === "DELETE") deletes = true;
+      if (n?.type === "word" && n.value === "UPDATE") updates = true;
+    }
+  }
+  if (deletes) return { kind: "delete", table, hasWhere: false };
+  if (updates) return { kind: "update", table, hasWhere: false };
+  return { kind: "insert", table };
 }
 
 function parseCreate(c: Cursor): ParsedStatement {

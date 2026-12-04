@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -38,7 +38,15 @@ describe("data-modifying CTEs are classified by their most dangerous verb", () =
     expect(analyzeMigration("WITH gone AS (DELETE FROM users RETURNING id) SELECT count(*) FROM gone;").overallRisk).toBe("critical");
     expect(parseStatement("WITH x AS (UPDATE users SET a = 1 WHERE id = 2 RETURNING *) SELECT * FROM x")).toMatchObject({ kind: "update", hasWhere: true });
     expect(parseStatement("WITH x AS (SELECT 1) SELECT * FROM x")).toMatchObject({ kind: "select" });
-    expect(parseStatement("MERGE INTO users u USING src s ON u.id = s.id WHEN MATCHED THEN DELETE")).toMatchObject({ kind: "update" });
+    expect(parseStatement("MERGE INTO users u USING src s ON u.id = s.id WHEN MATCHED THEN DELETE")).toMatchObject({ kind: "delete", hasWhere: false });
+    expect(parseStatement("MERGE INTO users u USING src s ON u.id = s.id WHEN MATCHED THEN UPDATE SET a = s.a")).toMatchObject({ kind: "update", hasWhere: false });
+    expect(analyzeMigration("MERGE INTO users u USING src s ON u.id = s.id WHEN MATCHED THEN DELETE;").overallRisk).toBe("critical");
+  });
+
+  it("evaluates every CTE body and keeps the worst", () => {
+    const sql = "WITH a AS (DELETE FROM logs WHERE id = 1 RETURNING id), b AS (DELETE FROM users RETURNING id) SELECT 1";
+    expect(parseStatement(sql)).toMatchObject({ kind: "delete", hasWhere: false, table: { name: "users" } });
+    expect(analyzeMigration(sql + ";").overallRisk).toBe("critical");
   });
 });
 
@@ -117,6 +125,31 @@ describe("approval comes from the human via MCP elicitation", () => {
     const ok = await call("migr8_apply_migration", { plan_id: planId });
     expect(ok.content[0].text).toMatch(/APPLIED/);
     expect(seen.at(-1)).toContain("ALTER TABLE t ADD COLUMN b text;");
+  });
+
+  it("shows the full SQL and a per-statement risk list in the dialog", async () => {
+    const filler = Array.from({ length: 120 }, (_, i) => `COMMENT ON TABLE t IS 'padding ${i} ${"x".repeat(40)}';`).join("\n");
+    const { planId } = await preview(`${filler}\nALTER TABLE t ADD COLUMN hidden_at_the_end text;`);
+    reply = () => ({ action: "decline" });
+    await call("migr8_apply_migration", { plan_id: planId });
+    const msg = seen.at(-1)!;
+    expect(msg).toContain("hidden_at_the_end");
+    expect(msg).toMatch(/Statements \(121\):/);
+    expect(msg).not.toContain("truncated");
+  });
+
+  it("never falls back to the assistant's values when the plan is unusable", async () => {
+    const { planId } = await preview("ALTER TABLE t ADD COLUMN c text;");
+    const before = seen.length;
+    // expire the plan on disk
+    const f = path.join(dir, ".migr8", "plans", `${planId}.json`);
+    const plan = JSON.parse(readFileSync(f, "utf8"));
+    plan.expiresAt = new Date(Date.now() - 1000).toISOString();
+    writeFileSync(f, JSON.stringify(plan));
+    const r = await call("migr8_apply_migration", { plan_id: planId, confirmation: `APPLY ${planId} TO local`, acknowledge_risk: true });
+    expect(r.isError).toBe(true);
+    expect(r.content[0].text).toMatch(/expired/);
+    expect(seen.length).toBe(before); // no dialog for an unusable plan
   });
 
   it("requires the user (not the assistant) to accept HIGH/CRITICAL risk", async () => {

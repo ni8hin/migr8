@@ -14,6 +14,7 @@ import type { SchemaSnapshot } from "./schema/types.js";
 import { audit, loadPlan, readAudit, stateDir } from "./workflow/store.js";
 import {
   applyMigration,
+  planExpired,
   previewMigration,
   sha256,
   snapshotEnvironment,
@@ -414,18 +415,35 @@ export function createServer(): McpServer {
         let userConfirmation = confirmation ?? "";
         let userAck = acknowledge_risk;
         const plan = loadPlan<MigrationPlan>(cfg, plan_id);
-        const usable = plan && plan.status === "previewed" && plan.blockers.length === 0 && Date.parse(plan.expiresAt) > Date.now();
-        if (usable && canElicit()) {
-          // Ask the human directly. The assistant's own confirmation/acknowledge_risk are ignored.
+        const humanDialog = canElicit();
+        if (humanDialog) {
+          // The client can ask the human directly: the assistant's own values are NEVER used,
+          // whatever state the plan is in. Only the dialog below can supply them.
+          userConfirmation = "";
+          userAck = false;
+        }
+        const usable = !!plan && plan.status === "previewed" && plan.blockers.length === 0 && !planExpired(plan);
+        if (plan && usable && humanDialog) {
           const risky = plan.overallRisk === "high" || plan.overallRisk === "critical";
-          const sqlPreview = plan.sql.length > 3000 ? plan.sql.slice(0, 3000) + "\n-- (truncated)" : plan.sql;
+          // Show every statement in full plus a per-statement risk list; nothing is cut off.
+          const a = analyzeMigration(plan.sql, { snapshot: plan.liveBefore, largeTableRows: cfg.largeTableRows });
+          const perStatement = a.statements
+            .filter((s) => !a.strippedStatements.includes(s.index))
+            .map((s) => {
+              const serious = s.findings.filter((f) => f.risk === "high" || f.risk === "critical").map((f) => f.title);
+              return `#${s.index + 1} ${s.risk.toUpperCase()} — ${s.kind}${serious.length ? `: ${serious.join("; ")}` : ""}`;
+            });
           const res = await server.server.elicitInput({
             mode: "form",
             message: [
               `Migr8: apply plan ${plan.id} to "${plan.environment}"${plan.protected ? " (PROTECTED)" : ""}?`,
               `Risk: ${plan.overallRisk.toUpperCase()}. ${plan.summary}`,
               "",
-              sqlPreview,
+              `Statements (${perStatement.length}):`,
+              ...perStatement,
+              "",
+              "Full SQL:",
+              plan.sql.trim(),
               "",
               `To approve, type exactly: ${plan.confirmationPhrase}`,
             ].join("\n"),

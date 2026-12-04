@@ -13,6 +13,12 @@ import { audit, loadPlan, savePlan } from "./store.js";
 
 export const PLAN_TTL_MS = 24 * 60 * 60 * 1000;
 
+/** Single source of truth for plan expiry (used by the apply gate and the approval dialog). */
+export function planExpired(plan: { expiresAt: string }, now = Date.now()): boolean {
+  const t = Date.parse(plan.expiresAt);
+  return !Number.isFinite(t) || t <= now;
+}
+
 export interface MigrationPlan {
   id: string;
   createdAt: string;
@@ -229,7 +235,7 @@ export async function applyMigration(cfg: LoadedConfig, args: ApplyArgs): Promis
   const plan = loadPlan<MigrationPlan>(cfg, args.planId);
   if (!plan) return refuse(cfg, null, `Plan ${args.planId} not found. Run migr8_preview_migration first.`);
   if (plan.status !== "previewed") return refuse(cfg, plan, `Plan ${plan.id} was already used (status: ${plan.status}). Preview again to create a new plan.`);
-  if (Date.parse(plan.expiresAt) < Date.now()) return refuse(cfg, plan, `Plan ${plan.id} expired at ${plan.expiresAt}. Preview again.`);
+  if (planExpired(plan)) return refuse(cfg, plan, `Plan ${plan.id} expired at ${plan.expiresAt}. Preview again.`);
   if (sha256(plan.sql) !== plan.sqlHash) return refuse(cfg, plan, "Plan file was modified after preview (SQL hash mismatch). Preview again.");
   if (plan.blockers.length) return refuse(cfg, plan, `Plan has blockers and cannot be applied:\n- ${plan.blockers.join("\n- ")}`);
   if (args.confirmation.trim().replace(/\s+/g, " ").toUpperCase() !== plan.confirmationPhrase.toUpperCase()) {

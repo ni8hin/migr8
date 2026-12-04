@@ -1,0 +1,13 @@
+{
+  "$schema": "../migr8.schema.json",
+  "environments": {
+    "dev": { "url": "env:DATABASE_URL", "executeUrl": "env:DATABASE_URL" },
+    "staging": { "url": "env:STAGING_READONLY_URL", "executeUrl": "env:STAGING_MIGRATE_URL" },
+    "production": { "url": "env:PROD_READONLY_URL", "protected": true }
+  },
+  "schemas": ["public"],
+  "migrations": { "tool": "auto" },
+  "largeTableRows": 100000,
+  "lockTimeout": "5s",
+  "statementTimeout": "15min"
+}

@@ -1,0 +1,16 @@
+{
+  "name": "migr8",
+  "owner": { "name": "Migr8 contributors" },
+  "metadata": {
+    "description": "Safe database migrations for AI coding assistants."
+  },
+  "plugins": [
+    {
+      "name": "migr8",
+      "source": "./",
+      "description": "Safe PostgreSQL/Supabase migrations from plain English with risk analysis, shadow validation, drift detection and approval-gated execution.",
+      "version": "0.1.0",
+      "category": "database"
+    }
+  ]
+}

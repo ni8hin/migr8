@@ -1,0 +1,65 @@
+{
+  "name": "migr8-mcp",
+  "version": "0.1.0",
+  "description": "Migr8 \u00e2\u20ac\u201d know what changes before your database does. An MCP server that inspects your database, analyses migration risk, detects schema drift, validates migrations in a shadow database and applies them only with explicit approval.",
+  "type": "module",
+  "license": "MIT",
+  "bin": {
+    "migr8-mcp": "dist/index.js",
+    "migr8": "dist/cli.js"
+  },
+  "main": "dist/index.js",
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "SECURITY.md",
+    "migr8.schema.json",
+    "skills",
+    "commands",
+    ".claude-plugin",
+    ".mcp.json"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "dev": "tsc -p tsconfig.json --watch",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "prepare": "npm run build",
+    "start": "node dist/index.js"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "postgres",
+    "postgresql",
+    "supabase",
+    "prisma",
+    "drizzle",
+    "migrations",
+    "schema-drift",
+    "database",
+    "claude-code"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ni8hin/migr8.git"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "^0.6.1",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "pg": "^8.23.1",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite-socket": "^0.3.1",
+    "@types/node": "^22.20.7",
+    "@types/pg": "^8.15.0",
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.4"
+  }
+}

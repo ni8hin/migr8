@@ -1,0 +1,36 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Migr8 configuration",
+  "type": "object",
+  "properties": {
+    "$schema": { "type": "string" },
+    "environments": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "url": { "type": "string", "description": "Read connection: env:VAR or postgres:// URL" },
+          "executeUrl": { "type": "string", "description": "Execution connection: env:VAR or postgres:// URL. Omit to keep the environment read-only." },
+          "protected": { "type": "boolean" },
+          "ssl": { "enum": ["auto", "disable", "require", "no-verify", "verify"] },
+          "schemas": { "type": "array", "items": { "type": "string" } }
+        },
+        "additionalProperties": false
+      }
+    },
+    "schemas": { "type": "array", "items": { "type": "string" } },
+    "migrations": {
+      "type": "object",
+      "properties": {
+        "tool": { "enum": ["auto", "prisma", "drizzle", "supabase", "sql"] },
+        "dir": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "largeTableRows": { "type": "integer", "minimum": 0 },
+    "lockTimeout": { "type": "string" },
+    "statementTimeout": { "type": "string" },
+    "stateDir": { "type": "string" },
+    "dataCheckMaxRows": { "type": "integer", "minimum": 0 }
+  }
+}

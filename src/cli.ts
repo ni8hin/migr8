@@ -16,6 +16,8 @@ import { previewMigration, snapshotEnvironment } from "./workflow/workflow.js";
 const HELP = `migr8 ${VERSION} — know what changes before your database does
 
 Usage:
+  migr8 demo [folder]                      Create a demo project with sample dev/production
+                                           databases (no Docker needed; default ./migr8-demo)
   migr8 init                               Create migr8.config.json
   migr8 analyze <file.sql...> [--env E] [--fail-on LEVEL] [--json]
                                            Risk-analyse migration files (CI-friendly;
@@ -70,6 +72,15 @@ async function main(): Promise<number> {
     case "mcp":
       await import("./index.js");
       return -1; // keep running
+    case "demo": {
+      const [folder] = positional(args);
+      const { createDemo } = await import("./demo.js");
+      const r = await createDemo(folder ?? "migr8-demo", (s) => process.stdout.write(`${s}\n`));
+      process.stdout.write(
+        `\n✅ Demo project ready: ${r.dir}\n\nNext:\n  cd ${path.relative(process.cwd(), r.dir) || "."}\n  claude            # with the Migr8 plugin installed, or:\n  claude mcp add migr8 -- npx -y migr8-mcp\n\nThen ask Claude: "Which environments does Migr8 see?" — see README.md in the demo folder for more prompts.\n`,
+      );
+      return 0;
+    }
     case "init": {
       const cfg = loadConfig();
       const f = path.join(cfg.projectDir, "migr8.config.json");

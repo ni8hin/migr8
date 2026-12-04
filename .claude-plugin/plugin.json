@@ -1,6 +1,6 @@
 {
   "name": "migr8",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Know what changes before your database does. Safe PostgreSQL/Supabase migrations from plain English: schema inspection, risk analysis, shadow validation, drift detection, expand/contract plans and approval-gated execution with an audit log. Works with Prisma, Drizzle and Supabase.",
   "author": {
     "name": "ni8hin",

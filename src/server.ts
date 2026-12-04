@@ -22,7 +22,7 @@ import {
   type MigrationPlan,
 } from "./workflow/workflow.js";
 
-export const VERSION = "0.1.0";
+export const VERSION = "0.2.0";
 
 type ToolResult = { content: { type: "text"; text: string }[]; isError?: boolean };
 
@@ -422,7 +422,14 @@ export function createServer(): McpServer {
           userConfirmation = "";
           userAck = false;
         }
-        const usable = !!plan && plan.status === "previewed" && plan.blockers.length === 0 && !planExpired(plan);
+        // Don't ask the user to approve something that would be refused anyway (e.g. a read-only environment).
+        let canExecute = false;
+        try {
+          canExecute = !!plan && !!resolveEnvironment(cfg, plan.environment).executeUrl;
+        } catch {
+          canExecute = false;
+        }
+        const usable = !!plan && canExecute && plan.status === "previewed" && plan.blockers.length === 0 && !planExpired(plan);
         if (plan && usable && humanDialog) {
           const risky = plan.overallRisk === "high" || plan.overallRisk === "critical";
           // Show every statement in full plus a per-statement risk list; nothing is cut off.
@@ -465,7 +472,7 @@ export function createServer(): McpServer {
             },
           } as Parameters<typeof server.server.elicitInput>[0]);
           if (res.action !== "accept") {
-            audit(cfg, { action: "refused", environment: plan.environment, planId: plan.id, risk: plan.overallRisk, outcome: "refused", message: `User ${res.action}ed the approval request.` });
+            audit(cfg, { action: "refused", environment: plan.environment, planId: plan.id, risk: plan.overallRisk, outcome: "refused", message: `User ${res.action === "decline" ? "declined" : "cancelled"} the approval request.` });
             return { content: [{ type: "text", text: `⛔ REFUSED: the user ${res.action === "decline" ? "declined" : "cancelled"} the approval. Nothing was changed.` }], isError: true };
           }
           userConfirmation = String(res.content?.confirmation ?? "");

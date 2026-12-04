@@ -12,7 +12,7 @@
       "name": "migr8",
       "source": "./",
       "description": "Safe PostgreSQL/Supabase migrations from plain English with risk analysis, shadow validation, drift detection and approval-gated execution.",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "category": "database"
     }
   ]

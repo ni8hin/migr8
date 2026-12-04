@@ -171,3 +171,43 @@ describe("approval comes from the human via MCP elicitation", () => {
     expect(r2.content[0].text).toMatch(/APPLIED/);
   });
 });
+
+describe("read-only environments", () => {
+  const URL = "pglite://memory/readonly-env";
+  let dir: string;
+  let client: Client;
+  let dialogs = 0;
+
+  beforeAll(async () => {
+    dir = mkdtempSync(path.join(os.tmpdir(), "migr8-ro-"));
+    writeFileSync(path.join(dir, "migr8.config.json"), JSON.stringify({ environments: { production: { url: URL } } }));
+    process.env.MIGR8_PROJECT_DIR = dir;
+    const db = await openDb(URL);
+    await db.exec("CREATE TABLE t (id int PRIMARY KEY); ANALYZE;");
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    await createServer().connect(a);
+    client = new Client({ name: "ro-test", version: "1.0.0" }, { capabilities: { elicitation: {} } });
+    client.setRequestHandler(ElicitRequestSchema, async () => {
+      dialogs++;
+      return { action: "decline" };
+    });
+    await client.connect(b);
+  });
+
+  afterAll(async () => {
+    await client.close();
+    await disposePglite(URL);
+    delete process.env.MIGR8_PROJECT_DIR;
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("refuses without asking the user to approve something that cannot run", async () => {
+    const p = (await client.callTool({ name: "migr8_preview_migration", arguments: { sql: "ALTER TABLE t ADD COLUMN a text;" } })) as { content: { text: string }[] };
+    const planId = /Plan id for verification: ([a-f0-9]+)/.exec(p.content[0].text)![1];
+    const r = (await client.callTool({ name: "migr8_apply_migration", arguments: { plan_id: planId } })) as { content: { text: string }[]; isError?: boolean };
+    expect(r.isError).toBe(true);
+    expect(r.content[0].text).toMatch(/no executeUrl/);
+    expect(r.content[0].text).not.toContain(`APPLY ${planId}`);
+    expect(dialogs).toBe(0);
+  });
+});

@@ -238,12 +238,6 @@ export async function applyMigration(cfg: LoadedConfig, args: ApplyArgs): Promis
   if (planExpired(plan)) return refuse(cfg, plan, `Plan ${plan.id} expired at ${plan.expiresAt}. Preview again.`);
   if (sha256(plan.sql) !== plan.sqlHash) return refuse(cfg, plan, "Plan file was modified after preview (SQL hash mismatch). Preview again.");
   if (plan.blockers.length) return refuse(cfg, plan, `Plan has blockers and cannot be applied:\n- ${plan.blockers.join("\n- ")}`);
-  if (args.confirmation.trim().replace(/\s+/g, " ").toUpperCase() !== plan.confirmationPhrase.toUpperCase()) {
-    return refuse(cfg, plan, `Confirmation does not match. The user must explicitly approve by providing exactly: "${plan.confirmationPhrase}"`);
-  }
-  if ((plan.overallRisk === "high" || plan.overallRisk === "critical") && !args.acknowledgeRisk) {
-    return refuse(cfg, plan, `This migration is ${plan.overallRisk.toUpperCase()} risk. Re-run with acknowledge_risk=true only after the user has read the risks and explicitly accepted them.`);
-  }
 
   let env: ResolvedEnvironment;
   try {
@@ -253,6 +247,13 @@ export async function applyMigration(cfg: LoadedConfig, args: ApplyArgs): Promis
   }
   if (!env.executeUrl) {
     return refuse(cfg, plan, `Environment "${env.name}" has no executeUrl configured; Migr8 is read-only there. ${env.problems.join(" ")}`);
+  }
+
+  if (args.confirmation.trim().replace(/\s+/g, " ").toUpperCase() !== plan.confirmationPhrase.toUpperCase()) {
+    return refuse(cfg, plan, `Confirmation does not match. The user must explicitly approve by providing exactly: "${plan.confirmationPhrase}"`);
+  }
+  if ((plan.overallRisk === "high" || plan.overallRisk === "critical") && !args.acknowledgeRisk) {
+    return refuse(cfg, plan, `This migration is ${plan.overallRisk.toUpperCase()} risk. Re-run with acknowledge_risk=true only after the user has read the risks and explicitly accepted them.`);
   }
 
   // The schema must be exactly what was previewed.

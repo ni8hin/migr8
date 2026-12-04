@@ -1,6 +1,6 @@
 {
   "name": "migr8-mcp",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Migr8 â€” know what changes before your database does. An MCP server that inspects your database, analyses migration risk, detects schema drift, validates migrations in a shadow database and applies them only with explicit approval.",
   "type": "module",
   "license": "MIT",

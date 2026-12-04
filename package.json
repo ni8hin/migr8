@@ -1,7 +1,7 @@
 {
   "name": "migr8-mcp",
   "version": "0.1.0",
-  "description": "Migr8 \u00e2\u20ac\u201d know what changes before your database does. An MCP server that inspects your database, analyses migration risk, detects schema drift, validates migrations in a shadow database and applies them only with explicit approval.",
+  "description": "Migr8 â€” know what changes before your database does. An MCP server that inspects your database, analyses migration risk, detects schema drift, validates migrations in a shadow database and applies them only with explicit approval.",
   "type": "module",
   "license": "MIT",
   "author": {
@@ -50,7 +50,7 @@
   ],
   "repository": {
     "type": "git",
-    "url": "https://github.com/ni8hin/migr8.git"
+    "url": "git+https://github.com/ni8hin/migr8.git"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.1",

@@ -43,6 +43,14 @@ describe("data-modifying CTEs are classified by their most dangerous verb", () =
     expect(analyzeMigration("MERGE INTO users u USING src s ON u.id = s.id WHEN MATCHED THEN DELETE;").overallRisk).toBe("critical");
   });
 
+  it("does not miss statements after SEARCH/CYCLE clauses, and ignores FOR UPDATE / DO UPDATE", () => {
+    const sneaky = "WITH RECURSIVE t(id) AS (SELECT 1 UNION ALL SELECT id + 1 FROM t WHERE id < 3) SEARCH DEPTH FIRST BY id SET ord DELETE FROM users";
+    expect(parseStatement(sneaky)).toMatchObject({ kind: "delete", hasWhere: false });
+    expect(analyzeMigration(sneaky + ";").overallRisk).toBe("critical");
+    expect(parseStatement("WITH x AS (SELECT * FROM t FOR UPDATE) SELECT * FROM x")).toMatchObject({ kind: "select" });
+    expect(parseStatement("WITH x AS (SELECT 1 AS id) INSERT INTO t SELECT id FROM x ON CONFLICT (id) DO UPDATE SET id = 2")).toMatchObject({ kind: "insert" });
+  });
+
   it("evaluates every CTE body and keeps the worst", () => {
     const sql = "WITH a AS (DELETE FROM logs WHERE id = 1 RETURNING id), b AS (DELETE FROM users RETURNING id) SELECT 1";
     expect(parseStatement(sql)).toMatchObject({ kind: "delete", hasWhere: false, table: { name: "users" } });

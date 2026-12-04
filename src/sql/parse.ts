@@ -518,8 +518,14 @@ export function parseStatement(sql: string): ParsedStatement {
       if (t.type === "rparen") depth--;
       if (t.type !== "word" || !verbs.has(t.value)) continue;
       const prev = tokens[k - 1];
-      // only verbs that start a statement: after "(" / "AS (" or at top level after the CTE list
-      if (!(prev?.type === "lparen" || prev?.type === "rparen" || (prev?.type === "word" && ["AS", "MATERIALIZED"].includes(prev.value)))) continue;
+      const prev2 = tokens[k - 2];
+      // Skip only well-known non-statement uses; everything else counts (fail closed).
+      const nonStatement =
+        prev?.type === "word" &&
+        ((t.value === "UPDATE" && (prev.value === "FOR" || prev.value === "DO" || prev.value === "ON" || (prev.value === "KEY" && prev2?.value === "NO"))) ||
+          (t.value === "DELETE" && prev.value === "ON") ||
+          ((t.value === "UPDATE" || t.value === "DELETE" || t.value === "INSERT") && prev.value === "THEN"));
+      if (nonStatement) continue;
       // the body ends where its enclosing parenthesis closes
       let end = sql.length;
       let d = depth;
@@ -534,7 +540,10 @@ export function parseStatement(sql: string): ParsedStatement {
           }
         }
       }
-      const inner = parseStatement(sql.slice(t.start, end));
+      let inner = parseStatement(sql.slice(t.start, end));
+      // A DELETE/UPDATE we could not classify is treated as unbounded (fail closed).
+      if (t.value === "DELETE" && inner.kind !== "delete") inner = { kind: "delete", table: { name: "?" }, hasWhere: false };
+      if (t.value === "UPDATE" && inner.kind !== "update" && inner.kind !== "delete") inner = { kind: "update", table: { name: "?" }, hasWhere: false };
       if (!worst || rank(inner) > rank(worst)) worst = inner;
     }
     return worst ?? { kind: "unknown", firstWord: "WITH" };

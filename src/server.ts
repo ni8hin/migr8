@@ -22,7 +22,7 @@ import {
   type MigrationPlan,
 } from "./workflow/workflow.js";
 
-export const VERSION = "0.2.0";
+export const VERSION = "0.2.1";
 
 type ToolResult = { content: { type: "text"; text: string }[]; isError?: boolean };
 

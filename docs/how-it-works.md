@@ -8,7 +8,7 @@ This page describes what's inside Migr8 for people who want to understand it, ch
 MCP client (Claude Code, Cursor, ...)
         |  stdio, JSON-RPC
         v
-  server.ts           12 tools, 1 prompt, approval dialog
+  server.ts           13 tools, 1 prompt, approval dialog
         |
   workflow.ts         preview / apply / verify, plans, fingerprints
    |        |       \

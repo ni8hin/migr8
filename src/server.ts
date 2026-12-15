@@ -117,7 +117,7 @@ export function createServer(): McpServer {
       description:
         "List configured database environments (from migr8.config.json or DATABASE_URL), whether each is reachable for reading and whether execution is allowed. Also reports the detected migration tool (Prisma, Drizzle, Supabase, plain SQL).",
       inputSchema: { check_connection: z.boolean().optional().describe("Try connecting to each read URL (default true).") },
-      annotations: { readOnlyHint: true, openWorldHint: true },
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },
     async ({ check_connection }) =>
       guarded(async () => {
@@ -169,30 +169,46 @@ export function createServer(): McpServer {
         environment: z.string().optional().describe("Environment name. Optional when only one is configured."),
         tables: z.array(z.string()).optional().describe("Limit output to these tables (name or schema.name)."),
         format: z.enum(["summary", "json"]).optional().describe("summary (default, compact text) or json (full snapshot)."),
-        save_snapshot: z.boolean().optional().describe("Also save the snapshot to .migr8/snapshots/ for later comparison."),
       },
-      annotations: { readOnlyHint: true, openWorldHint: true },
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },
-    async ({ environment, tables, format, save_snapshot }) =>
+    async ({ environment, tables, format }) =>
       guarded(async () => {
         const cfg = loadConfig();
         const env = resolveEnvironment(cfg, environment);
         const snap = await snapshotEnvironment(cfg, env);
-        let saved = "";
-        if (save_snapshot) {
-          const dir = path.join(stateDir(cfg), "snapshots");
-          mkdirSync(dir, { recursive: true });
-          const f = path.join(dir, `${env.name}-${snap.takenAt.replace(/[:.]/g, "-")}.json`);
-          writeFileSync(f, JSON.stringify(snap, null, 2), "utf8");
-          saved = `\n\nSnapshot saved to ${path.relative(cfg.projectDir, f)}`;
-        }
         if (format === "json") {
           const filtered = tables?.length
             ? { ...snap, tables: snap.tables.filter((t) => tables.includes(t.name) || tables.includes(`${t.schema}.${t.name}`)) }
             : snap;
-          return text(JSON.stringify(filtered, null, 2) + saved);
+          return text(JSON.stringify(filtered, null, 2));
         }
-        return text(summarizeSnapshot(snap, tables) + saved);
+        return text(summarizeSnapshot(snap, tables));
+      }),
+  );
+
+  server.registerTool(
+    "migr8_save_snapshot",
+    {
+      title: "Save schema snapshot",
+      description:
+        "Read the live schema of an environment (read-only transaction) and write a snapshot JSON file to .migr8/snapshots/ for later drift comparison with migr8_compare_schemas.",
+      inputSchema: {
+        environment: z.string().optional().describe("Environment name. Optional when only one is configured."),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+    },
+    async ({ environment }) =>
+      guarded(async () => {
+        const cfg = loadConfig();
+        const env = resolveEnvironment(cfg, environment);
+        const snap = await snapshotEnvironment(cfg, env);
+        const dir = path.join(stateDir(cfg), "snapshots");
+        mkdirSync(dir, { recursive: true });
+        const f = path.join(dir, `${env.name}-${snap.takenAt.replace(/[:.]/g, "-")}.json`);
+        writeFileSync(f, JSON.stringify(snap, null, 2), "utf8");
+        const rel = path.relative(cfg.projectDir, f);
+        return text(`Saved snapshot of ${env.name} (${snap.tables.length} tables) to ${rel}`);
       }),
   );
 
@@ -203,7 +219,7 @@ export function createServer(): McpServer {
       description:
         "Compare local migration files (Prisma, Drizzle, Supabase) with the migration history table in an environment: applied, pending, failed, applied-but-missing-locally, and files modified after being applied.",
       inputSchema: { environment: z.string().optional() },
-      annotations: { readOnlyHint: true, openWorldHint: true },
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },
     async ({ environment }) =>
       guarded(async () => {
@@ -242,7 +258,7 @@ export function createServer(): McpServer {
         target: z.string().describe("Environment (or snapshot) to check against the source."),
         tables: z.array(z.string()).optional().describe("Restrict to these tables."),
       },
-      annotations: { readOnlyHint: true, openWorldHint: true },
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },
     async ({ source, target, tables }) =>
       guarded(async () => {
@@ -264,7 +280,7 @@ export function createServer(): McpServer {
         file: z.string().optional().describe("Path to a .sql file (relative to the project)."),
         environment: z.string().optional().describe("Optional: environment whose schema to analyse against."),
       },
-      annotations: { readOnlyHint: true, openWorldHint: true },
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },
     async ({ sql, file, environment }) =>
       guarded(async () => {
@@ -300,7 +316,7 @@ export function createServer(): McpServer {
         batch_size: z.number().int().positive().optional(),
         environment: z.string().optional(),
       },
-      annotations: { readOnlyHint: true, openWorldHint: true },
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },
     async (a) =>
       guarded(async () => {
@@ -343,7 +359,7 @@ export function createServer(): McpServer {
         name: z.string().optional().describe("Short migration name, e.g. add_profile_image_to_users."),
         run_data_checks: z.boolean().optional().describe("Run read-only data checks (default true)."),
       },
-      annotations: { readOnlyHint: true, openWorldHint: true },
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     },
     async ({ environment, sql, file, name, run_data_checks }) =>
       guarded(async () => {
@@ -499,7 +515,7 @@ export function createServer(): McpServer {
       description:
         "Check that an environment now contains exactly the schema changes predicted by a preview plan (useful after applying with Migr8, Prisma, Drizzle or the Supabase CLI). Reports missing and unexpected changes.",
       inputSchema: { plan_id: z.string() },
-      annotations: { readOnlyHint: true, openWorldHint: true },
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },
     async ({ plan_id }) =>
       guarded(async () => {
@@ -518,7 +534,7 @@ export function createServer(): McpServer {
       title: "Get plan",
       description: "Show a stored preview plan: SQL, risk, blockers, status, expected changes and rollback script.",
       inputSchema: { plan_id: z.string() },
-      annotations: { readOnlyHint: true, openWorldHint: false },
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async ({ plan_id }) =>
       guarded(async () => {
@@ -556,7 +572,7 @@ export function createServer(): McpServer {
       title: "Audit log",
       description: "Show recent Migr8 actions (previews, applies, refusals, verifications, written files) from .migr8/audit.jsonl.",
       inputSchema: { limit: z.number().int().positive().max(500).optional() },
-      annotations: { readOnlyHint: true, openWorldHint: false },
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async ({ limit }) =>
       guarded(async () => {

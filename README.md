@@ -8,6 +8,8 @@ Generating SQL is the easy part. The hard part is knowing whether running it in 
 
 [npm](https://www.npmjs.com/package/migr8-mcp) · [Documentation](docs/README.md)
 
+[![M8ven Verified](https://m8ven.ai/badge/mcp/ni8hin-migr8-3jfc42?variant=verified&v=eb37b089d5e809c7c0d58389cd249218)](https://m8ven.ai/mcp/ni8hin-migr8-3jfc42?s=readme)
+
 ## What it does
 
 - Reads the live schema of each environment (tables, columns, constraints, indexes, enums, views, row counts) inside a read-only transaction.

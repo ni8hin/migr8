@@ -10,7 +10,7 @@ Migr8 sits between your AI coding assistant and your PostgreSQL database. The as
 ## Reference
 
 - [Configuration](configuration.md): `migr8.config.json`, environment variables, SSL, timeouts.
-- [Tools reference](tools.md): the 12 MCP tools and their parameters.
+- [Tools reference](tools.md): the 13 MCP tools and their parameters.
 - [Risk rules](risk-rules.md): what Migr8 flags and why.
 - [CLI and CI](cli.md): the `migr8` command and using it in a pipeline.
 - [Prisma, Drizzle and Supabase](integrations.md): how migration files and history are handled for each tool.

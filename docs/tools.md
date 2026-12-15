@@ -1,8 +1,8 @@
 # Tools reference
 
-Migr8 exposes 12 MCP tools and one prompt. You normally won't call these yourself, because your assistant picks them. This page is for checking what a tool does, and for anyone building on top of Migr8.
+Migr8 exposes 13 MCP tools and one prompt. You normally won't call these yourself, because your assistant picks them. This page is for checking what a tool does, and for anyone building on top of Migr8.
 
-All tools except `migr8_apply_migration` and `migr8_write_migration` are read-only. Database reads run inside `BEGIN READ ONLY ... ROLLBACK`.
+All tools except `migr8_save_snapshot`, `migr8_write_migration` and `migr8_apply_migration` are read-only. Database reads run inside `BEGIN READ ONLY ... ROLLBACK`.
 
 When a tool takes `environment`, you can leave it out if only one environment is configured.
 
@@ -25,7 +25,14 @@ Reads the live schema: tables, columns, types, defaults, nullability, constraint
 | `environment` | string | Environment name. |
 | `tables` | string[] | Limit to these tables (`name` or `schema.name`). |
 | `format` | `summary` \| `json` | Compact text (default) or the full snapshot. |
-| `save_snapshot` | boolean | Also save the snapshot to `.migr8/snapshots/` so you can compare against it later. |
+
+### migr8_save_snapshot
+
+Reads the live schema of an environment in a read-only transaction and saves the snapshot JSON to `.migr8/snapshots/` so you can compare against it later with `migr8_compare_schemas`.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `environment` | string | Environment name. |
 
 ### migr8_migration_status
 

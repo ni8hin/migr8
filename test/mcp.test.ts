@@ -50,13 +50,21 @@ describe("MCP server", () => {
         "migr8_migration_status",
         "migr8_plan_safe_change",
         "migr8_preview_migration",
+        "migr8_save_snapshot",
         "migr8_verify_migration",
         "migr8_write_migration",
       ].sort(),
     );
+    for (const t of tools) {
+      expect(typeof t.annotations?.readOnlyHint).toBe("boolean");
+      expect(typeof t.annotations?.destructiveHint).toBe("boolean");
+      expect(typeof t.annotations?.idempotentHint).toBe("boolean");
+      expect(typeof t.annotations?.openWorldHint).toBe("boolean");
+    }
     const apply = tools.find((t) => t.name === "migr8_apply_migration")!;
     expect(apply.annotations?.destructiveHint).toBe(true);
     expect(tools.find((t) => t.name === "migr8_inspect_schema")!.annotations?.readOnlyHint).toBe(true);
+    expect(tools.find((t) => t.name === "migr8_save_snapshot")!.annotations?.readOnlyHint).toBe(false);
     const { prompts } = await client.listPrompts();
     expect(prompts.map((p) => p.name)).toContain("safe-migration");
   });
@@ -64,6 +72,7 @@ describe("MCP server", () => {
   it("runs the complete plain-English workflow: inspect → analyze → plan → preview → write → apply → verify", async () => {
     expect(textOf(await call("migr8_list_environments"))).toMatch(/local.*\n.*reachable/);
     expect(textOf(await call("migr8_inspect_schema", {}))).toMatch(/TABLE public\.users \(~2 rows/);
+    expect(textOf(await call("migr8_save_snapshot", {}))).toMatch(/Saved snapshot of local/);
 
     const analysis = textOf(await call("migr8_analyze_migration", { sql: "ALTER TABLE users RENAME COLUMN full_name TO display_name;", environment: "local" }));
     expect(analysis).toMatch(/HIGH/);
